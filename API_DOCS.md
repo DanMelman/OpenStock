@@ -115,7 +115,7 @@ Our background jobs are defined in `lib/inngest/functions.ts`.
 
 `GET /api/indicators?symbol=STX` with the header `x-api-key: <INDICATORS_API_KEY>`. Without the header, or with a wrong key, it answers `401`.
 
-Computed from a year of daily closes (Yahoo Finance daily chart; Finnhub's free plan has no daily candles). Today's bar is ignored while the market is open, so every value is for the last completed session.
+Computed from a year of daily closes (Yahoo Finance daily chart; Finnhub's free plan has no daily candles). Today's bar is ignored while the market is open, so every value is for the last completed session. Every call asks Yahoo afresh (no server-side cache), and a call Yahoo refuses is retried on its second host; if both fail the answer is `502`, never older closes. When Yahoo's daily bars lag a session behind, the last session is completed from its final quote once the market has closed.
 
 ```json
 {

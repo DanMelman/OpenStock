@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { computeIndicators, dailyClosesFromChart, InsufficientDataError } from "@/lib/indicators";
 import { normalizeYahooSymbol } from "@/lib/yahoo";
+import { fetchDailyChart } from "@/lib/yahoo-chart";
 
 // GET /api/indicators?symbol=STX with header x-api-key: <INDICATORS_API_KEY>
 // Last daily close, RSI(14) and Bollinger(20, 2) from a year of daily closes. For scripts and scheduled scans,
@@ -43,14 +44,7 @@ export async function GET(req: NextRequest) {
 
     let json: unknown;
     try {
-        const res = await fetch(
-            `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1y`,
-            {
-                headers: { "User-Agent": "Mozilla/5.0" },
-                next: { revalidate: CACHE_SECONDS },
-                signal: AbortSignal.timeout(8000),
-            },
-        );
+        const res = await fetchDailyChart(yahooSymbol);
         if (res.status === 404) return error(404, "unknown_symbol", `No daily data for ${symbol}`, { symbol });
         if (!res.ok) return error(502, "upstream_error", `Data source answered ${res.status}`, { symbol });
         json = await res.json();

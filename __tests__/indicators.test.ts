@@ -87,3 +87,40 @@ describe('dailyClosesFromChart', () => {
         expect(dailyClosesFromChart({ chart: { result: null, error: { code: 'Not Found' } } })).toBeNull();
     });
 });
+
+describe('dailyClosesFromChart: a session missing from the daily bars', () => {
+    // Two TASE sessions in the bars (22 and 23 Dec 2026 is the missing one), quote time 23 Dec 17:25 Israel
+    const day = (d: number, h: number, m: number) => Date.UTC(2026, 11, d, h - 2, m) / 1000;
+    const json = (regular: { start: number; end: number }) => ({
+        chart: { result: [{
+            meta: { exchangeTimezoneName: 'Asia/Jerusalem', regularMarketPrice: 105, regularMarketTime: day(23, 17, 25), currentTradingPeriod: { regular } },
+            timestamp: [day(21, 9, 59), day(22, 9, 59)],
+            indicators: { quote: [{ close: [100, 102] }] },
+        }] },
+    });
+
+    it("adds the last session from the quote once the market is closed", () => {
+        const now = day(24, 7, 51);
+        const parsed = dailyClosesFromChart(json({ start: day(24, 9, 59), end: day(24, 17, 25) }), now)!;
+        expect(parsed.closes.map((c) => c.date)).toEqual(['2026-12-21', '2026-12-22', '2026-12-23']);
+        expect(parsed.closes[2].close).toBe(105);
+    });
+
+    it("never uses the quote during the regular session", () => {
+        const now = day(23, 12, 0);
+        const intraday = json({ start: day(23, 9, 59), end: day(23, 17, 25) });
+        intraday.chart.result[0].meta.regularMarketTime = day(23, 12, 0);
+        const parsed = dailyClosesFromChart(intraday, now)!;
+        expect(parsed.closes.map((c) => c.date)).toEqual(['2026-12-21', '2026-12-22']);
+    });
+
+    it("leaves the bars alone when the last session is already there", () => {
+        const now = day(24, 7, 51);
+        const full = json({ start: day(24, 9, 59), end: day(24, 17, 25) });
+        full.chart.result[0].timestamp.push(day(23, 9, 59));
+        full.chart.result[0].indicators.quote[0].close.push(104.5);
+        const parsed = dailyClosesFromChart(full, now)!;
+        expect(parsed.closes).toHaveLength(3);
+        expect(parsed.closes[2].close).toBe(104.5);
+    });
+});

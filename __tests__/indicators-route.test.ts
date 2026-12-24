@@ -46,4 +46,30 @@ describe('GET /api/indicators', () => {
         expect(body.error).toBe('insufficient_data');
         expect(body.rsi14).toBeUndefined();
     });
+
+    it('always asks Yahoo afresh, never the data cache', async () => {
+        const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(chart(250)));
+        vi.stubGlobal('fetch', fetchMock);
+        await GET(req('STX', KEY));
+        const init = fetchMock.mock.calls[0][1] as RequestInit & { next?: unknown };
+        expect(init.cache).toBe('no-store');
+        expect(init.next).toBeUndefined();
+    });
+
+    it('retries on the second Yahoo host when the first refuses', async () => {
+        const fetchMock = vi.fn(async (url: string) =>
+            url.includes('query1') ? new Response('Too Many Requests', { status: 429 }) : Response.json(chart(250)));
+        vi.stubGlobal('fetch', fetchMock);
+        const res = await GET(req('STX', KEY));
+        expect(res.status).toBe(200);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(String(fetchMock.mock.calls[1][0])).toContain('query2.finance.yahoo.com');
+    });
+
+    it('answers 502, not old data, when both hosts fail', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response('Too Many Requests', { status: 429 })));
+        const res = await GET(req('STX', KEY));
+        expect(res.status).toBe(502);
+        expect((await res.json()).error).toBe('upstream_error');
+    });
 });
