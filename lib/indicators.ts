@@ -87,6 +87,8 @@ type YahooDailyChartJson = {
                 currency?: string;
                 symbol?: string;
                 exchangeTimezoneName?: string;
+                regularMarketPrice?: number;
+                regularMarketTime?: number;
                 currentTradingPeriod?: { regular?: { start?: number; end?: number } };
             };
             timestamp?: number[];
@@ -119,9 +121,21 @@ export function dailyClosesFromChart(json: unknown, nowSeconds = Math.floor(Date
         }
     }
     const regular = meta.currentTradingPeriod?.regular;
-    if (regular?.start && regular?.end && nowSeconds >= regular.start && nowSeconds < regular.end) {
-        const today = sessionDate(regular.start, timeZone);
+    const inSession = !!(regular?.start && regular?.end && nowSeconds >= regular.start && nowSeconds < regular.end);
+    if (inSession) {
+        const today = sessionDate(regular!.start!, timeZone);
         if (series.length && series[series.length - 1].date === today) series = series.slice(0, -1);
+    } else {
+        // Yahoo's daily bars can lag a session behind (seen on Tel Aviv listings and some US ones), while the quote in
+        // meta already holds the last session's final price. Outside the regular session that price is the close, so
+        // a session that is missing from the bars is completed from it. During the session it is intraday: never used.
+        const price = meta.regularMarketPrice;
+        const time = meta.regularMarketTime;
+        if (typeof price === 'number' && Number.isFinite(price) && price > 0 && time && time <= nowSeconds) {
+            const date = sessionDate(time, timeZone);
+            const lastDate = series.length ? series[series.length - 1].date : '';
+            if (date > lastDate) series.push({ date, close: price });
+        }
     }
     // Yahoo occasionally repeats a session; keep the last value for each date
     const byDate = new Map(series.map((d) => [d.date, d] as const));
